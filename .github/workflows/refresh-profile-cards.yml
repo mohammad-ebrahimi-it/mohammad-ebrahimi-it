@@ -35,7 +35,8 @@ jobs:
           if [[ -n "$(git status --porcelain assets/)" ]]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            python3 -c 'import os,re,pathlib; p=pathlib.Path("README.md"); s,n=re.subn(r"assets/github-activity\\.svg(?:\\?v=[^"]*)?", "assets/github-activity.svg?v="+os.environ["GITHUB_RUN_ID"], p.read_text()); assert n == 1; p.write_text(s)'\n            git add assets/*.svg README.md
+            python3 -c 'import os,re,pathlib; p=pathlib.Path("README.md"); s,n=re.subn(r"assets/github-activity\.svg(?:\?v=[^"]*)?", "assets/github-activity.svg?v="+os.environ["GITHUB_RUN_ID"], p.read_text()); assert n == 1; p.write_text(s)'
+            git add assets/*.svg README.md
             git commit -m "chore: refresh profile statistics"
             git fetch origin main
             git rebase origin/main
