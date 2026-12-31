@@ -91,18 +91,16 @@ def project_card(repo_name, filename, fallback_description):
     write_svg(filename, s)
 
 def contribution_calendar():
-    # GitHub's own public calendar is the source of truth for contribution days.
+    # GitHub's public contribution grid stores the exact daily count in tooltips.
     raw = request(f"https://github.com/users/{USER}/contributions")
     cells = {}
-
-    # Daily counts live in the tooltip referenced by each calendar cell.
     tooltip_pattern = re.compile(
-        r'<tool-tip\b[^>]*\bid=["\']([^"\']+)["\'][^>]*>(.*?)</tool-tip>',
+        r'<tool-tip\b[^>]*\bfor=["\']([^"\']+)["\'][^>]*>(.*?)</tool-tip>',
         re.I | re.S,
     )
     tooltips = {}
-    for tooltip_id, tooltip_html in tooltip_pattern.findall(raw):
-        tooltips[tooltip_id] = html.unescape(re.sub(r"<[^>]+>", " ", tooltip_html))
+    for target_id, tooltip_html in tooltip_pattern.findall(raw):
+        tooltips[target_id] = html.unescape(re.sub(r"<[^>]+>", " ", tooltip_html))
 
     cell_pattern = re.compile(r"<td\b(?=[^>]*\bdata-date=)[^>]*>", re.I | re.S)
     for cell in cell_pattern.findall(raw):
@@ -116,11 +114,8 @@ def contribution_calendar():
         if count_match:
             count = int(count_match.group(1).replace(",", ""))
         else:
-            described = re.search(r'\baria-describedby=["\']([^"\']+)["\']', cell, re.I)
-            description = tooltips.get(described.group(1), "") if described else ""
-            aria = re.search(r'\baria-label=["\']([^"\']+)["\']', cell, re.I)
-            title = re.search(r'\btitle=["\']([^"\']+)["\']', cell, re.I)
-            description += " " + (aria.group(1) if aria else "") + " " + (title.group(1) if title else "")
+            cell_id = re.search(r'\bid=["\']([^"\']+)["\']', cell, re.I)
+            description = tooltips.get(cell_id.group(1), "") if cell_id else ""
             description = html.unescape(re.sub(r"<[^>]+>", " ", description))
             description = re.sub(r"\s+", " ", description)
             if re.search(r"\bno contributions\b", description, re.I):
@@ -137,6 +132,8 @@ def contribution_calendar():
 
     if len(cells) < 300:
         raise RuntimeError(f"GitHub contribution calendar was incomplete ({len(cells)} days); refusing to publish.")
+    if not tooltips:
+        raise RuntimeError("GitHub contribution tooltips were missing; refusing to publish estimated totals.")
     return cells
 def streak_metrics(cells):
     dates = sorted(dt.date.fromisoformat(day) for day in cells)
