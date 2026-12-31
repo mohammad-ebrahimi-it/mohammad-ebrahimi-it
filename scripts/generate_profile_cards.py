@@ -44,8 +44,8 @@ def contribution_data():
     # GitHub's public contribution calendar is fetched directly; no third-party image host.
     raw=request(f"https://github.com/users/{USER}/contributions")
     cells={}
-    for tag in re.findall(r'<rect\\b[^>]*>',raw):
-        attrs=dict(re.findall(r'([\\w-]+)="([^"]*)"',tag))
+    for tag in re.findall(r'<rect\b[^>]*>',raw):
+        attrs=dict(re.findall(r'([\w-]+)="([^"]*)"',tag))
         date=attrs.get("data-date")
         if date:
             level=int(attrs.get("data-level","0"))
@@ -62,7 +62,7 @@ def activity_card(user):
     start_date=today-datetime.timedelta(days=363)
     start_date-=datetime.timedelta(days=(start_date.weekday()+1)%7) # Sunday
     end_date=today
-    total_match=re.search(r'([\\d,]+) contributions? in the last year',raw,re.I)
+    total_match=re.search(r'([\d,]+) contributions? in the last year',raw,re.I)
     total=int(total_match.group(1).replace(",","")) if total_match else sum(v[1] for v in cells.values())
     active=sum(1 for _,count in cells.values() if count>0)
     # Longest consecutive active-day streak in the displayed period.
