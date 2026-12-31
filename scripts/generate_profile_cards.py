@@ -55,9 +55,9 @@ def svg_start(width, height, title):
         f'<rect width="100%" height="100%" rx="16" fill="{BG}"/>'
     )
 
-def text(x, y, value, size=12, color=TEXT, weight=400):
+def text(x, y, value, size=12, color=TEXT, weight=400, anchor="start"):
     return (
-        f'<text x="{x}" y="{y}" fill="{color}" '
+        f'<text x="{x}" y="{y}" text-anchor="{anchor}" fill="{color}" '
         'font-family="Inter,Segoe UI,Arial,sans-serif" '
         f'font-size="{size}" font-weight="{weight}">{esc(value)}</text>'
     )
@@ -189,13 +189,13 @@ def streak_metrics(cells):
         cursor -= dt.timedelta(days=1)
     return total, active_days, current, longest
 
-def draw_heatmap(s, cells, x=34, y=211):
+def draw_heatmap(s, cells, x=130, y=245):
     dates = sorted(dt.date.fromisoformat(day) for day in cells)
     first = dates[0]
-    # Align the first column to Sunday, matching GitHub's contribution calendar.
+    # Sunday-first grid, same reading direction as GitHub's contribution calendar.
     first -= dt.timedelta(days=(first.weekday() + 1) % 7)
     last = dates[-1]
-    step, size = 19, 14
+    step, size = 16, 12
     month_labels = set()
     day = first
     while day <= last:
@@ -219,25 +219,30 @@ def activity_dashboard(user, repos, cells):
     monthly = Counter()
     for day, (_, count) in cells.items():
         monthly[day[:7]] += count
+
     months = []
     month = today.replace(day=1)
     for _ in range(11):
         month = (month - dt.timedelta(days=1)).replace(day=1)
     for _ in range(12):
         months.append(month.strftime("%Y-%m"))
-        month = (month.replace(day=calendar.monthrange(month.year, month.month)[1]) + dt.timedelta(days=1)).replace(day=1)
-    month_values = [monthly[m] for m in months]
-    public_repos = [r for r in repos if not r.get("fork")]
-    stars = sum(r.get("stargazers_count", 0) for r in public_repos)
+        month = (
+            month.replace(day=calendar.monthrange(month.year, month.month)[1])
+            + dt.timedelta(days=1)
+        ).replace(day=1)
+    month_values = [monthly[key] for key in months]
+    public_repos = [repo for repo in repos if not repo.get("fork")]
+    stars = sum(repo.get("stargazers_count", 0) for repo in public_repos)
 
-    s = svg_start(1100, 620, "GitHub activity dashboard for " + USER)
-    s += '<rect x=".5" y=".5" width="1099" height="619" rx="16" fill="none" stroke="' + BORDER + '"/>'
+    # A taller canvas gives every visual its own row and prevents the heatmap
+    # legend, graph, and language panel from colliding at narrow display scales.
+    s = svg_start(1100, 710, "GitHub activity dashboard for " + USER)
+    s += '<rect x=".5" y=".5" width="1099" height="709" rx="16" fill="none" stroke="' + BORDER + '"/>'
     s += '<rect x="1" y="1" width="1098" height="4" rx="2" fill="url(#accent)"/>'
     s += text(32, 38, "GITHUB ACTIVITY", 12, GREEN, 750)
     s += text(32, 62, "A year of building, contributing and shipping.", 13, MUTED)
-    s += text(1065, 42, "mohammad-ebrahimi-it", 11, BLUE, 600)
+    s += text(1068, 42, USER, 11, BLUE, 600, anchor="end")
 
-    # Five compact KPI tiles.
     metrics = [
         ("CONTRIBUTIONS", f"{total:,}", "last 12 months"),
         ("ACTIVE DAYS", f"{active_days:,}", "days with activity"),
@@ -253,20 +258,20 @@ def activity_dashboard(user, repos, cells):
         s += text(x + 14, 137, value, 22, TEXT, 700)
         s += text(x + 14, 155, caption, 9, MUTED)
 
-    # Contribution heatmap.
-    s += panel(32, 184, 1036, 158)
-    s += text(50, 207, "DAILY CONTRIBUTIONS", 10, MUTED, 700)
-    s = draw_heatmap(s, cells, x=50, y=230)
-    s += text(50, 328, "Less", 9, MUTED)
+    # Heatmap row: 53 weeks × 7 days, centered with a dedicated legend row.
+    s += panel(32, 184, 1036, 212)
+    s += text(50, 210, "DAILY CONTRIBUTIONS", 10, MUTED, 700)
+    s = draw_heatmap(s, cells, x=130, y=245)
+    s += text(60, 380, "Less", 9, MUTED)
     for index, color in enumerate(LEVELS):
-        s += f'<rect x="{88 + index * 15}" y="318" width="11" height="11" rx="2" fill="{color}"/>'
-    s += text(172, 328, "More", 9, MUTED)
-    s += text(1025, 328, "Each square is one day", 9, MUTED)
+        s += f'<rect x="{96 + index * 15}" y="370" width="11" height="11" rx="2" fill="{color}"/>'
+    s += text(181, 380, "More", 9, MUTED)
+    s += text(1048, 380, "One square = one day", 9, MUTED, anchor="end")
 
-    # Monthly activity chart.
-    s += panel(32, 358, 625, 224)
-    s += text(50, 384, "MONTHLY CONTRIBUTIONS", 10, MUTED, 700)
-    chart_x, chart_y, chart_h = 55, 535, 112
+    # Separate lower panels. No text or data points extend beyond their cards.
+    s += panel(32, 414, 625, 230)
+    s += text(50, 440, "MONTHLY CONTRIBUTIONS", 10, MUTED, 700)
+    chart_x, chart_y, chart_h = 55, 590, 112
     max_value = max(month_values) or 1
     bar_gap, bar_width = 10, 34
     for index, (month_key, value) in enumerate(zip(months, month_values)):
@@ -278,12 +283,11 @@ def activity_dashboard(user, repos, cells):
             f'rx="4" fill="url(#accent)"><title>{month_key}: {value} contributions</title></rect>'
         )
         month_date = dt.date.fromisoformat(month_key + "-01")
-        s += text(x + 1, 557, calendar.month_abbr[month_date.month], 9, MUTED)
-        s += text(x + 1, max(410, y - 7), str(value), 8, TEXT)
+        s += text(x + 1, 612, calendar.month_abbr[month_date.month], 9, MUTED)
+        s += text(x + 1, max(466, y - 7), str(value), 8, TEXT)
 
-    # Language distribution, measured by bytes across non-fork public repositories.
-    s += panel(675, 358, 393, 224)
-    s += text(694, 384, "LANGUAGES IN PUBLIC REPOSITORIES", 10, MUTED, 700)
+    s += panel(675, 414, 393, 230)
+    s += text(694, 440, "LANGUAGES IN PUBLIC REPOSITORIES", 10, MUTED, 700)
     language_totals = {}
     for repo in repos:
         if repo.get("fork"):
@@ -296,19 +300,19 @@ def activity_dashboard(user, repos, cells):
     top_languages = sorted(language_totals.items(), key=lambda item: item[1], reverse=True)[:5]
     language_total = sum(language_totals.values()) or 1
     for index, (language, byte_count) in enumerate(top_languages):
-        y = 416 + index * 31
+        y = 475 + index * 31
         color = LANG_COLORS.get(language, FALLBACK_COLORS[index % len(FALLBACK_COLORS)])
         percent = byte_count / language_total * 100
         s += f'<circle cx="700" cy="{y - 4}" r="4.5" fill="{color}"/>'
         s += text(713, y, language, 11, TEXT, 550)
         s += f'<rect x="790" y="{y - 11}" width="185" height="7" rx="3.5" fill="{BORDER}"/>'
         s += f'<rect x="790" y="{y - 11}" width="{185 * percent / 100:.1f}" height="7" rx="3.5" fill="{color}"/>'
-        s += text(1030, y, f"{percent:.1f}%", 10, MUTED)
+        s += text(1038, y, f"{percent:.1f}%", 10, MUTED, anchor="end")
     if not top_languages:
-        s += text(700, 425, "Language data is not available.", 11, MUTED)
+        s += text(700, 485, "Language data is not available.", 11, MUTED)
 
-    s += text(32, 605, "Language share is based on repository code size, not time spent coding.", 9, MUTED)
-    s += text(1068, 605, "AUTO-UPDATED", 9, GREEN, 700)
+    s += text(32, 682, "Language share is based on repository code size, not time spent coding.", 9, MUTED)
+    s += text(1068, 682, "AUTO-UPDATED", 9, GREEN, 700, anchor="end")
     write_svg("github-activity.svg", s)
 
 def languages_card(repos):
