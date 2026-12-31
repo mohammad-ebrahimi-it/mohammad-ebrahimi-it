@@ -94,7 +94,17 @@ def contribution_calendar():
     # GitHub's own public calendar is the source of truth for contribution days.
     raw = request(f"https://github.com/users/{USER}/contributions")
     cells = {}
-    cell_pattern = re.compile(r"<td\b(?=[^>]*\bdata-date=)[^>]*>.*?</td>", re.I | re.S)
+
+    # Daily counts live in the tooltip referenced by each calendar cell.
+    tooltip_pattern = re.compile(
+        r'<tool-tip\b[^>]*\bid=["\']([^"\']+)["\'][^>]*>(.*?)</tool-tip>',
+        re.I | re.S,
+    )
+    tooltips = {}
+    for tooltip_id, tooltip_html in tooltip_pattern.findall(raw):
+        tooltips[tooltip_id] = html.unescape(re.sub(r"<[^>]+>", " ", tooltip_html))
+
+    cell_pattern = re.compile(r"<td\b(?=[^>]*\bdata-date=)[^>]*>", re.I | re.S)
     for cell in cell_pattern.findall(raw):
         date_match = re.search(r'\bdata-date=["\'](\d{4}-\d{2}-\d{2})["\']', cell)
         if not date_match:
@@ -106,21 +116,21 @@ def contribution_calendar():
         if count_match:
             count = int(count_match.group(1).replace(",", ""))
         else:
-            plain = html.unescape(re.sub(r"<[^>]+>", " ", cell))
-            plain = re.sub(r"\s+", " ", plain)
-            if re.search(r"\bno contributions\b", plain, re.I):
+            described = re.search(r'\baria-describedby=["\']([^"\']+)["\']', cell, re.I)
+            description = tooltips.get(described.group(1), "") if described else ""
+            aria = re.search(r'\baria-label=["\']([^"\']+)["\']', cell, re.I)
+            title = re.search(r'\btitle=["\']([^"\']+)["\']', cell, re.I)
+            description += " " + (aria.group(1) if aria else "") + " " + (title.group(1) if title else "")
+            description = html.unescape(re.sub(r"<[^>]+>", " ", description))
+            description = re.sub(r"\s+", " ", description)
+            if re.search(r"\bno contributions\b", description, re.I):
                 count = 0
             else:
-                exact = re.search(r"\b([\d,]+)\s+contributions?\b", plain, re.I)
-                if not exact:
-                    aria = re.search(r'\baria-label=["\']([^"\']+)["\']', cell, re.I)
-                    title = re.search(r'\btitle=["\']([^"\']+)["\']', cell, re.I)
-                    description = (aria.group(1) if aria else "") + " " + (title.group(1) if title else "")
-                    exact = re.search(r"\b([\d,]+)\s+contributions?\b", description, re.I)
+                exact = re.search(r"\b([\d,]+)\s+contributions?\b", description, re.I)
                 if not exact:
                     raise RuntimeError(
                         "GitHub calendar markup changed: exact daily contribution count "
-                        f"could not be read for {date}; cell markup: {cell[:1200]!r}; refusing to publish estimated totals."
+                        f"could not be read for {date}; refusing to publish estimated totals."
                     )
                 count = int(exact.group(1).replace(",", ""))
         cells[date] = (max(0, min(4, level)), count)
@@ -128,7 +138,6 @@ def contribution_calendar():
     if len(cells) < 300:
         raise RuntimeError(f"GitHub contribution calendar was incomplete ({len(cells)} days); refusing to publish.")
     return cells
-
 def streak_metrics(cells):
     dates = sorted(dt.date.fromisoformat(day) for day in cells)
     active_dates = {dt.date.fromisoformat(day) for day, (_, count) in cells.items() if count > 0}
