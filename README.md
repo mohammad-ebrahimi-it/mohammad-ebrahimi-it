@@ -68,7 +68,7 @@ My work has focused on fintech and business-critical backend systems: payment ga
 
 <div align="center">
 
-<img width="100%" src="assets/github-activity.svg?v=53006961806" alt="GitHub activity dashboard with contribution heatmap, streak metrics, monthly activity and public repository language distribution"/>
+<img width="100%" src="assets/github-activity.svg?v=53007245855" alt="GitHub activity dashboard with contribution heatmap, streak metrics, monthly activity and public repository language distribution"/>
 
 </div>
 
