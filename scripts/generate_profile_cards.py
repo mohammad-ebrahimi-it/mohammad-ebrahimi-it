@@ -1,144 +1,323 @@
 #!/usr/bin/env python3
-"""Generate locally hosted GitHub profile cards, including a real contribution heatmap."""
-import json, os, re, urllib.request, xml.sax.saxutils, datetime, calendar
+"""Build locally hosted, data-driven SVG cards for the GitHub profile README."""
+import calendar
+import datetime as dt
+import html
+import json
+import os
+import re
+import urllib.request
+import xml.sax.saxutils
+from collections import Counter
 from pathlib import Path
 
 USER = "mohammad-ebrahimi-it"
 OUT = Path("assets")
 OUT.mkdir(exist_ok=True)
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
-C = {"bg":"#0d1117","panel":"#161b22","border":"#30363d","text":"#e6edf3","muted":"#8b949e","green":"#00c2a8","blue":"#58a6ff"}
+BG, PANEL, BORDER = "#0d1117", "#161b22", "#30363d"
+TEXT, MUTED, GREEN, BLUE = "#e6edf3", "#8b949e", "#39d353", "#58a6ff"
 LEVELS = ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"]
+LANG_COLORS = {
+    "PHP": "#777bb4", "JavaScript": "#f1e05a", "TypeScript": "#3178c6",
+    "Go": "#00add8", "Java": "#b07219", "Python": "#3572a5",
+    "HTML": "#e34c26", "CSS": "#563d7c", "Blade": "#f7523f",
+    "Vue": "#41b883", "Shell": "#89e051", "Ruby": "#701516",
+    "Kotlin": "#a97bff", "C#": "#178600", "Dart": "#00b4ab",
+}
+FALLBACK_COLORS = ["#58a6ff", "#d2a8ff", "#f0883e", "#79c0ff", "#a5d6ff"]
 
 def request(url, github_api=False):
-    headers={"User-Agent":"mohammad-ebrahimi-profile-cards","Accept":"application/vnd.github+json" if github_api else "image/svg+xml,text/html"}
-    if TOKEN and github_api: headers["Authorization"]="Bearer "+TOKEN
-    req=urllib.request.Request(url,headers=headers)
-    with urllib.request.urlopen(req,timeout=30) as res: return res.read().decode("utf-8")
+    headers = {
+        "User-Agent": "mohammad-ebrahimi-profile-cards",
+        "Accept": "application/vnd.github+json" if github_api else "text/html",
+    }
+    if TOKEN and github_api:
+        headers["Authorization"] = "Bearer " + TOKEN
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=35) as response:
+        return response.read().decode("utf-8")
 
-def api(path): return json.loads(request("https://api.github.com"+path,True))
-def esc(v): return xml.sax.saxutils.escape(str(v))
-def start(w,h,title):
-    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{esc(title)}"><title>{esc(title)}</title><defs><linearGradient id="accent" x1="0" x2="1"><stop stop-color="#00c2a8"/><stop offset="1" stop-color="#58a6ff"/></linearGradient></defs><rect width="100%" height="100%" rx="13" fill="{C["bg"]}"/>'
-def txt(x,y,v,size=12,color=None,weight=400):
-    return f'<text x="{x}" y="{y}" fill="{color or C["text"]}" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="{size}" font-weight="{weight}">{esc(v)}</text>'
-def write(name,s): (OUT/name).write_text(s+"</svg>\n",encoding="utf-8")
+def api(path):
+    return json.loads(request("https://api.github.com" + path, True))
 
-def project_card(repo_name, filename, description):
-    r=api(f"/repos/{USER}/{repo_name}")
-    langs=api(f"/repos/{USER}/{repo_name}/languages")
-    language=max(langs,key=langs.get) if langs else "Code"
-    title=r["name"]; desc=(r.get("description") or description).strip()
-    if len(desc)>52: desc=desc[:49]+"..."
-    s=start(400,150,title+" repository card")
-    s+=f'<rect x=".5" y=".5" width="399" height="149" rx="12" fill="none" stroke="{C["border"]}"/>'
-    s+=f'<rect x="20" y="19" width="4" height="20" rx="2" fill="url(#accent)"/>'
-    s+=txt(35,34,title,17,C["blue"],650)+txt(20,62,desc,12,C["muted"])
-    s+=txt(20,111,"●  "+language,12,C["green"],600)
-    s+=txt(175,111,"★  "+str(r.get("stargazers_count",0)),12)
-    s+=txt(260,111,"⑂  "+str(r.get("forks_count",0)),12)
-    s+=txt(20,135,"Updated "+r["updated_at"][:10],10,C["muted"])
-    write(filename,s)
+def esc(value):
+    return xml.sax.saxutils.escape(str(value))
 
-def contribution_data():
-    # Parse GitHub's own public contribution calendar HTML, not an external image service.
-    raw=request(f"https://github.com/users/{USER}/contributions")
-    cells={}
-    for tag in re.findall(r'<[^>]*\bdata-date="[^"]+"[^>]*>',raw):
-        date_match=re.search(r'\bdata-date="(\d{4}-\d{2}-\d{2})"',tag)
-        if not date_match: continue
-        level_match=re.search(r'\bdata-level="(\d+)"',tag)
-        count_match=re.search(r'\bdata-count="([\d,]+)"',tag)
-        level=int(level_match.group(1)) if level_match else 0
-        count=int(count_match.group(1).replace(",","")) if count_match else (1 if level else 0)
-        cells[date_match.group(1)]=(max(0,min(4,level)),count)
-    if not cells:
-        raise RuntimeError("GitHub contribution calendar returned no parseable daily data")
-    total=sum(v[1] for v in cells.values())
-    return cells,total
+def svg_start(width, height, title):
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img" aria-label="{esc(title)}">'
+        f'<title>{esc(title)}</title><defs>'
+        '<linearGradient id="accent" x1="0" x2="1">'
+        '<stop stop-color="#00c2a8"/><stop offset="1" stop-color="#58a6ff"/>'
+        '</linearGradient></defs>'
+        f'<rect width="100%" height="100%" rx="16" fill="{BG}"/>'
+    )
 
-def activity_card(user):
-    cells,total=contribution_data()
-    today=datetime.date.today()
-    start_date=today-datetime.timedelta(days=363)
-    start_date-=datetime.timedelta(days=(start_date.weekday()+1)%7) # Sunday
-    end_date=today
-    active=sum(1 for _,count in cells.values() if count>0)
-    # Longest consecutive active-day streak in the displayed period.
-    streak=best=0
-    d=start_date
-    while d<=end_date:
-        _,count=cells.get(d.isoformat(),(0,0))
-        streak=streak+1 if count else 0
-        best=max(best,streak)
-        d+=datetime.timedelta(days=1)
-    s=start(880,252,"GitHub contribution activity over the last year")
-    s+=f'<rect x=".5" y=".5" width="879" height="251" rx="13" fill="none" stroke="{C["border"]}"/>'
-    s+='<rect x="1" y="1" width="878" height="3" rx="2" fill="url(#accent)"/>'
-    s+=txt(24,32,"CONTRIBUTION ACTIVITY",11,C["green"],700)
-    s+=txt(24,69,f"{total:,}",30,C["text"],700)
-    s+=txt(24,91,"contributions in the last year",11,C["muted"])
-    # compact KPI separators and values
-    for x,label,value in [(315,"ACTIVE DAYS",f"{active}"),(485,"LONGEST STREAK",f"{best} days"),(690,"PUBLIC REPOS",str(user.get("public_repos",0)))]:
-        s+=f'<line x1="{x-18}" y1="42" x2="{x-18}" y2="83" stroke="{C["border"]}"/>'
-        s+=txt(x,54,label,9,C["muted"],650)+txt(x,77,value,17,C["text"],650)
-    # Month labels and heatmap grid
-    grid_x=25; grid_y=119; cell=10; step=13
-    months_seen=set()
-    d=start_date
-    while d<=end_date:
-        week=(d-start_date).days//7
-        weekday=(d.weekday()+1)%7
-        x=grid_x+week*step; y=grid_y+weekday*step
-        level,count=cells.get(d.isoformat(),(0,0))
-        s+=f'<rect x="{x}" y="{y}" width="{cell}" height="{cell}" rx="2.2" fill="{LEVELS[level]}"><title>{d.isoformat()}: {count} contributions</title></rect>'
-        if d.day==1:
-            month_key=(d.year,d.month)
-            if month_key not in months_seen:
-                s+=txt(x,108,calendar.month_abbr[d.month],9,C["muted"])
-                months_seen.add(month_key)
-        d+=datetime.timedelta(days=1)
-    # legend
-    s+=txt(25,238,"Less",9,C["muted"])
-    for i,color in enumerate(LEVELS):
-        s+=f'<rect x="{63+i*14}" y="227" width="10" height="10" rx="2" fill="{color}"/>'
-    s+=txt(145,238,"More",9,C["muted"])
-    s+=txt(760,238,"Updated automatically",9,C["muted"])
-    write("github-activity.svg",s)
+def text(x, y, value, size=12, color=TEXT, weight=400):
+    return (
+        f'<text x="{x}" y="{y}" fill="{color}" '
+        'font-family="Inter,Segoe UI,Arial,sans-serif" '
+        f'font-size="{size}" font-weight="{weight}">{esc(value)}</text>'
+    )
+
+def panel(x, y, width, height, radius=12):
+    return (
+        f'<rect x="{x}" y="{y}" width="{width}" height="{height}" '
+        f'rx="{radius}" fill="{PANEL}" stroke="{BORDER}"/>'
+    )
+
+def write_svg(filename, markup):
+    (OUT / filename).write_text(markup + "</svg>\n", encoding="utf-8")
+
+def project_card(repo_name, filename, fallback_description):
+    repo = api(f"/repos/{USER}/{repo_name}")
+    languages = api(f"/repos/{USER}/{repo_name}/languages")
+    language = max(languages, key=languages.get) if languages else "Code"
+    title = repo["name"]
+    description = (repo.get("description") or fallback_description).strip()
+    if len(description) > 52:
+        description = description[:49] + "..."
+    s = svg_start(400, 150, title + " repository card")
+    s += panel(1, 1, 398, 148)
+    s += '<rect x="20" y="19" width="4" height="20" rx="2" fill="url(#accent)"/>'
+    s += text(35, 34, title, 17, BLUE, 650)
+    s += text(20, 62, description, 12, MUTED)
+    s += text(20, 111, "●  " + language, 12, GREEN, 600)
+    s += text(175, 111, "★  " + str(repo.get("stargazers_count", 0)), 12)
+    s += text(260, 111, "⑂  " + str(repo.get("forks_count", 0)), 12)
+    s += text(20, 135, "Updated " + repo["updated_at"][:10], 10, MUTED)
+    write_svg(filename, s)
+
+def contribution_calendar():
+    # GitHub's own public calendar is the source of truth for contribution days.
+    raw = request(f"https://github.com/users/{USER}/contributions")
+    cells = {}
+    cell_pattern = re.compile(r"<td\b(?=[^>]*\bdata-date=)[^>]*>.*?</td>", re.I | re.S)
+    for cell in cell_pattern.findall(raw):
+        date_match = re.search(r'\bdata-date=["\'](\d{4}-\d{2}-\d{2})["\']', cell)
+        if not date_match:
+            continue
+        date = date_match.group(1)
+        level_match = re.search(r'\bdata-level=["\'](\d+)["\']', cell)
+        level = int(level_match.group(1)) if level_match else 0
+        count_match = re.search(r'\bdata-count=["\']([\d,]+)["\']', cell)
+        if count_match:
+            count = int(count_match.group(1).replace(",", ""))
+        else:
+            plain = html.unescape(re.sub(r"<[^>]+>", " ", cell))
+            plain = re.sub(r"\s+", " ", plain)
+            if re.search(r"\bno contributions\b", plain, re.I):
+                count = 0
+            else:
+                exact = re.search(r"\b([\d,]+)\s+contributions?\b", plain, re.I)
+                if not exact:
+                    aria = re.search(r'\baria-label=["\']([^"\']+)["\']', cell, re.I)
+                    title = re.search(r'\btitle=["\']([^"\']+)["\']', cell, re.I)
+                    description = (aria.group(1) if aria else "") + " " + (title.group(1) if title else "")
+                    exact = re.search(r"\b([\d,]+)\s+contributions?\b", description, re.I)
+                if not exact:
+                    raise RuntimeError(
+                        "GitHub calendar markup changed: exact daily contribution count "
+                        f"could not be read for {date}; refusing to publish estimated totals."
+                    )
+                count = int(exact.group(1).replace(",", ""))
+        cells[date] = (max(0, min(4, level)), count)
+
+    if len(cells) < 300:
+        raise RuntimeError(f"GitHub contribution calendar was incomplete ({len(cells)} days); refusing to publish.")
+    return cells
+
+def streak_metrics(cells):
+    dates = sorted(dt.date.fromisoformat(day) for day in cells)
+    active_dates = {dt.date.fromisoformat(day) for day, (_, count) in cells.items() if count > 0}
+    total = sum(count for _, count in cells.values())
+    active_days = len(active_dates)
+    longest = current = 0
+    run = 0
+    previous = None
+    for day in dates:
+        if day in active_dates and (previous is None or day == previous + dt.timedelta(days=1)):
+            run += 1
+        elif day in active_dates:
+            run = 1
+        else:
+            run = 0
+        longest = max(longest, run)
+        previous = day
+    today = dt.date.today()
+    cursor = today if today in active_dates else today - dt.timedelta(days=1)
+    while cursor in active_dates:
+        current += 1
+        cursor -= dt.timedelta(days=1)
+    return total, active_days, current, longest
+
+def draw_heatmap(s, cells, x=34, y=211):
+    dates = sorted(dt.date.fromisoformat(day) for day in cells)
+    first = dates[0]
+    # Align the first column to Sunday, matching GitHub's contribution calendar.
+    first -= dt.timedelta(days=(first.weekday() + 1) % 7)
+    last = dates[-1]
+    step, size = 19, 14
+    month_labels = set()
+    day = first
+    while day <= last:
+        week = (day - first).days // 7
+        weekday = (day.weekday() + 1) % 7
+        px, py = x + week * step, y + weekday * step
+        level, count = cells.get(day.isoformat(), (0, 0))
+        s += (
+            f'<rect x="{px}" y="{py}" width="{size}" height="{size}" rx="3" '
+            f'fill="{LEVELS[level]}"><title>{day.isoformat()}: {count} contributions</title></rect>'
+        )
+        if day.day == 1 and (day.year, day.month) not in month_labels:
+            s += text(px, y - 12, calendar.month_abbr[day.month], 10, MUTED)
+            month_labels.add((day.year, day.month))
+        day += dt.timedelta(days=1)
+    return s
+
+def activity_dashboard(user, repos, cells):
+    total, active_days, current_streak, longest_streak = streak_metrics(cells)
+    today = dt.date.today()
+    monthly = Counter()
+    for day, (_, count) in cells.items():
+        monthly[day[:7]] += count
+    months = []
+    month = today.replace(day=1)
+    for _ in range(11):
+        month = (month - dt.timedelta(days=1)).replace(day=1)
+    for _ in range(12):
+        months.append(month.strftime("%Y-%m"))
+        month = (month.replace(day=calendar.monthrange(month.year, month.month)[1]) + dt.timedelta(days=1)).replace(day=1)
+    month_values = [monthly[m] for m in months]
+    public_repos = [r for r in repos if not r.get("fork")]
+    stars = sum(r.get("stargazers_count", 0) for r in public_repos)
+
+    s = svg_start(1100, 620, "GitHub activity dashboard for " + USER)
+    s += '<rect x=".5" y=".5" width="1099" height="619" rx="16" fill="none" stroke="' + BORDER + '"/>'
+    s += '<rect x="1" y="1" width="1098" height="4" rx="2" fill="url(#accent)"/>'
+    s += text(32, 38, "GITHUB ACTIVITY", 12, GREEN, 750)
+    s += text(32, 62, "A year of building, contributing and shipping.", 13, MUTED)
+    s += text(1065, 42, "mohammad-ebrahimi-it", 11, BLUE, 600)
+
+    # Five compact KPI tiles.
+    metrics = [
+        ("CONTRIBUTIONS", f"{total:,}", "last 12 months"),
+        ("ACTIVE DAYS", f"{active_days:,}", "days with activity"),
+        ("CURRENT STREAK", f"{current_streak} days", "through today / yesterday"),
+        ("BEST STREAK", f"{longest_streak} days", "within this period"),
+        ("PUBLIC REPOS", str(user.get("public_repos", 0)), f"{stars:,} total stars"),
+    ]
+    tile_x, tile_gap, tile_w = 32, 12, 196
+    for index, (label, value, caption) in enumerate(metrics):
+        x = tile_x + index * (tile_w + tile_gap)
+        s += panel(x, 82, tile_w, 86)
+        s += text(x + 14, 105, label, 9, MUTED, 700)
+        s += text(x + 14, 137, value, 22, TEXT, 700)
+        s += text(x + 14, 155, caption, 9, MUTED)
+
+    # Contribution heatmap.
+    s += panel(32, 184, 1036, 158)
+    s += text(50, 207, "DAILY CONTRIBUTIONS", 10, MUTED, 700)
+    s = draw_heatmap(s, cells, x=50, y=230)
+    s += text(50, 328, "Less", 9, MUTED)
+    for index, color in enumerate(LEVELS):
+        s += f'<rect x="{88 + index * 15}" y="318" width="11" height="11" rx="2" fill="{color}"/>'
+    s += text(172, 328, "More", 9, MUTED)
+    s += text(1025, 328, "Each square is one day", 9, MUTED)
+
+    # Monthly activity chart.
+    s += panel(32, 358, 625, 224)
+    s += text(50, 384, "MONTHLY CONTRIBUTIONS", 10, MUTED, 700)
+    chart_x, chart_y, chart_h = 55, 535, 112
+    max_value = max(month_values) or 1
+    bar_gap, bar_width = 10, 34
+    for index, (month_key, value) in enumerate(zip(months, month_values)):
+        x = chart_x + index * (bar_width + bar_gap)
+        height = max(3, chart_h * value / max_value) if value else 2
+        y = chart_y - height
+        s += (
+            f'<rect x="{x}" y="{y:.1f}" width="{bar_width}" height="{height:.1f}" '
+            f'rx="4" fill="url(#accent)"><title>{month_key}: {value} contributions</title></rect>'
+        )
+        month_date = dt.date.fromisoformat(month_key + "-01")
+        s += text(x + 1, 557, calendar.month_abbr[month_date.month], 9, MUTED)
+        s += text(x + 1, max(410, y - 7), str(value), 8, TEXT)
+
+    # Language distribution, measured by bytes across non-fork public repositories.
+    s += panel(675, 358, 393, 224)
+    s += text(694, 384, "LANGUAGES IN PUBLIC REPOSITORIES", 10, MUTED, 700)
+    language_totals = {}
+    for repo in repos:
+        if repo.get("fork"):
+            continue
+        try:
+            for language, byte_count in api(f'/repos/{USER}/{repo["name"]}/languages').items():
+                language_totals[language] = language_totals.get(language, 0) + byte_count
+        except Exception as error:
+            print(f"Skipping language data for {repo.get('name')}: {error}")
+    top_languages = sorted(language_totals.items(), key=lambda item: item[1], reverse=True)[:5]
+    language_total = sum(language_totals.values()) or 1
+    for index, (language, byte_count) in enumerate(top_languages):
+        y = 416 + index * 31
+        color = LANG_COLORS.get(language, FALLBACK_COLORS[index % len(FALLBACK_COLORS)])
+        percent = byte_count / language_total * 100
+        s += f'<circle cx="700" cy="{y - 4}" r="4.5" fill="{color}"/>'
+        s += text(713, y, language, 11, TEXT, 550)
+        s += f'<rect x="790" y="{y - 11}" width="185" height="7" rx="3.5" fill="{BORDER}"/>'
+        s += f'<rect x="790" y="{y - 11}" width="{185 * percent / 100:.1f}" height="7" rx="3.5" fill="{color}"/>'
+        s += text(1030, y, f"{percent:.1f}%", 10, MUTED)
+    if not top_languages:
+        s += text(700, 425, "Language data is not available.", 11, MUTED)
+
+    s += text(32, 605, "Language share is based on repository code size, not time spent coding.", 9, MUTED)
+    s += text(1068, 605, "AUTO-UPDATED", 9, GREEN, 700)
+    write_svg("github-activity.svg", s)
 
 def languages_card(repos):
-    totals={}
-    for r in repos:
-        if r.get("fork"): continue
+    totals = {}
+    for repo in repos:
+        if repo.get("fork"):
+            continue
         try:
-            for lang,count in api(f'/repos/{USER}/{r["name"]}/languages').items():
-                totals[lang]=totals.get(lang,0)+count
-        except Exception: continue
-    top=sorted(totals.items(),key=lambda p:p[1],reverse=True)[:6]
-    overall=sum(totals.values()) or 1
-    palette=["#3572A5","#f1e05a","#00ADD8","#563d7c","#e34c26","#4F5D95"]
-    s=start(880,118,"Most used programming languages across public repositories")
-    s+=f'<rect x=".5" y=".5" width="879" height="117" rx="13" fill="none" stroke="{C["border"]}"/>'
-    s+=txt(22,29,"LANGUAGE DISTRIBUTION",11,C["blue"],700)
-    x=22; bar_y=43; bar_w=836
-    for i,(lang,count) in enumerate(top):
-        w=bar_w*count/overall
-        s+=f'<rect x="{x:.2f}" y="{bar_y}" width="{max(2,w):.2f}" height="8" rx="3" fill="{palette[i%len(palette)]}"/>'
-        x+=w
-    for i,(lang,count) in enumerate(top):
-        x=24+(i%3)*285; y=78+(i//3)*23
-        pct=count/overall*100
-        s+=f'<circle cx="{x}" cy="{y-4}" r="4" fill="{palette[i%len(palette)]}"/>'
-        s+=txt(x+11,y,lang,11,C["text"],550)+txt(x+170,y,f"{pct:.1f}%",10,C["muted"])
-    write("top-languages.svg",s)
+            for language, count in api(f'/repos/{USER}/{repo["name"]}/languages').items():
+                totals[language] = totals.get(language, 0) + count
+        except Exception:
+            continue
+    top = sorted(totals.items(), key=lambda item: item[1], reverse=True)[:6]
+    overall = sum(totals.values()) or 1
+    s = svg_start(880, 132, "Programming language distribution across public repositories")
+    s += panel(1, 1, 878, 130)
+    s += text(22, 29, "LANGUAGE DISTRIBUTION", 11, BLUE, 700)
+    x, bar_y, bar_w = 22, 43, 836
+    for index, (language, count) in enumerate(top):
+        width = bar_w * count / overall
+        color = LANG_COLORS.get(language, FALLBACK_COLORS[index % len(FALLBACK_COLORS)])
+        s += f'<rect x="{x:.2f}" y="{bar_y}" width="{max(2, width):.2f}" height="9" rx="3" fill="{color}"/>'
+        x += width
+    for index, (language, count) in enumerate(top):
+        x = 24 + (index % 3) * 285
+        y = 79 + (index // 3) * 23
+        color = LANG_COLORS.get(language, FALLBACK_COLORS[index % len(FALLBACK_COLORS)])
+        s += f'<circle cx="{x}" cy="{y - 4}" r="4" fill="{color}"/>'
+        s += text(x + 11, y, language, 11, TEXT, 550)
+        s += text(x + 170, y, f"{count / overall * 100:.1f}%", 10, MUTED)
+    write_svg("top-languages.svg", s)
 
 def main():
-    user=api(f"/users/{USER}")
-    repos=api(f"/users/{USER}/repos?per_page=100&sort=updated")
-    public=[r for r in repos if not r.get("fork")]
-    project_card("gateway-hub","project-gateway-hub.svg","Payment infrastructure with Java and Spring Boot")
-    project_card("car-shoping","project-car-shoping.svg","Backend project built with Go")
-    activity_card(user)
-    languages_card(public)
+    user = api(f"/users/{USER}")
+    repos = api(f"/users/{USER}/repos?per_page=100&sort=updated")
+    cells = contribution_calendar()
+    project_card("gateway-hub", "project-gateway-hub.svg", "Payment infrastructure with Java and Spring Boot")
+    project_card("car-shoping", "project-car-shoping.svg", "Backend project built with Go")
+    activity_dashboard(user, repos, cells)
+    languages_card(repos)
+    print(
+        f"Generated dashboard: {len(cells)} daily records, "
+        f"{sum(count for _, count in cells.values())} contributions, "
+        f"{len([r for r in repos if not r.get('fork')])} non-fork public repositories."
+    )
 
-if __name__=="__main__": main()
+if __name__ == "__main__":
+    main()
