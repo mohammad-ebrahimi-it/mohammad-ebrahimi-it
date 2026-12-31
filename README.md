@@ -64,11 +64,13 @@ My work has focused on fintech and business-critical backend systems: payment ga
 - **Car Shopping** — a Go backend project using Gin, PostgreSQL, Redis, and Docker.
 - **Chat** — a Laravel and Vue application with real-time messaging.
 
-## GitHub activity
+## GitHub profile
 
 <div align="center">
 
-<img width="100%" src="assets/github-activity.svg?v=53007245855" alt="GitHub activity dashboard with contribution heatmap, streak metrics, monthly activity and public repository language distribution"/>
+<a href="https://githubcard.com/mohammad-ebrahimi-it/card?utm_source=github&utm_medium=readme&template=pro-terminal">
+  <img width="100%" src="https://githubcard.com/mohammad-ebrahimi-it.svg?template=pro-terminal" alt="Mohammad Ebrahimi GitHub profile card"/>
+</a>
 
 </div>
 
