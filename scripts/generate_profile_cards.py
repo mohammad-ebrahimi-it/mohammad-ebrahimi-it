@@ -54,6 +54,7 @@ def contribution_data():
         cells[date_match.group(1)]=(max(0,min(4,level)),count)
     if not cells:
         raise RuntimeError("GitHub contribution calendar returned no parseable daily data")
+    total=sum(v[1] for v in cells.values())
     return cells,total
 
 def activity_card(user):
