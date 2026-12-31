@@ -91,49 +91,79 @@ def project_card(repo_name, filename, fallback_description):
     write_svg(filename, s)
 
 def contribution_calendar():
-    # GitHub's public contribution grid stores the exact daily count in tooltips.
-    raw = request(f"https://github.com/users/{USER}/contributions")
-    cells = {}
-    tooltip_pattern = re.compile(
-        r'<tool-tip\b[^>]*\bfor=["\']([^"\']+)["\'][^>]*>(.*?)</tool-tip>',
-        re.I | re.S,
+    """Fetch exact daily counts from GitHub GraphQL, not lossy HTML intensity levels."""
+    if not TOKEN:
+        raise RuntimeError("GITHUB_TOKEN is required for the contribution calendar GraphQL query.")
+    query = """
+    query($login: String!, $from: DateTime!, $to: DateTime!) {
+      user(login: $login) {
+        contributionsCollection(from: $from, to: $to) {
+          contributionCalendar {
+            totalContributions
+            weeks {
+              contributionDays {
+                date
+                contributionCount
+                contributionLevel
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+    today = dt.date.today()
+    start = today - dt.timedelta(days=364)
+    payload = {
+        "query": query,
+        "variables": {
+            "login": USER,
+            "from": start.isoformat() + "T00:00:00Z",
+            "to": today.isoformat() + "T23:59:59Z",
+        },
+    }
+    req = urllib.request.Request(
+        "https://api.github.com/graphql",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "User-Agent": "mohammad-ebrahimi-profile-cards",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + TOKEN,
+        },
+        method="POST",
     )
-    tooltips = {}
-    for target_id, tooltip_html in tooltip_pattern.findall(raw):
-        tooltips[target_id] = html.unescape(re.sub(r"<[^>]+>", " ", tooltip_html))
-
-    cell_pattern = re.compile(r"<td\b(?=[^>]*\bdata-date=)[^>]*>", re.I | re.S)
-    for cell in cell_pattern.findall(raw):
-        date_match = re.search(r'\bdata-date=["\'](\d{4}-\d{2}-\d{2})["\']', cell)
-        if not date_match:
-            continue
-        date = date_match.group(1)
-        level_match = re.search(r'\bdata-level=["\'](\d+)["\']', cell)
-        level = int(level_match.group(1)) if level_match else 0
-        count_match = re.search(r'\bdata-count=["\']([\d,]+)["\']', cell)
-        if count_match:
-            count = int(count_match.group(1).replace(",", ""))
-        else:
-            cell_id = re.search(r'\bid=["\']([^"\']+)["\']', cell, re.I)
-            description = tooltips.get(cell_id.group(1), "") if cell_id else ""
-            description = html.unescape(re.sub(r"<[^>]+>", " ", description))
-            description = re.sub(r"\s+", " ", description)
-            if re.search(r"\bno contributions\b", description, re.I):
-                count = 0
-            else:
-                exact = re.search(r"\b([\d,]+)\s+contributions?\b", description, re.I)
-                if not exact:
-                    raise RuntimeError(
-                        "GitHub calendar markup changed: exact daily contribution count "
-                        f"could not be read for {date}; refusing to publish estimated totals."
-                    )
-                count = int(exact.group(1).replace(",", ""))
-        cells[date] = (max(0, min(4, level)), count)
-
-    if len(cells) < 300:
-        raise RuntimeError(f"GitHub contribution calendar was incomplete ({len(cells)} days); refusing to publish.")
-    if not tooltips:
-        raise RuntimeError("GitHub contribution tooltips were missing; refusing to publish estimated totals.")
+    with urllib.request.urlopen(req, timeout=35) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    if result.get("errors"):
+        raise RuntimeError("GitHub GraphQL contribution query failed: " + json.dumps(result["errors"]))
+    user_data = result.get("data", {}).get("user")
+    if not user_data:
+        raise RuntimeError("GitHub GraphQL did not return the public user profile.")
+    calendar_data = user_data["contributionsCollection"]["contributionCalendar"]
+    level_map = {
+        "NONE": 0,
+        "FIRST_QUARTILE": 1,
+        "SECOND_QUARTILE": 2,
+        "THIRD_QUARTILE": 3,
+        "FOURTH_QUARTILE": 4,
+    }
+    cells = {}
+    for week in calendar_data["weeks"]:
+        for day in week["contributionDays"]:
+            cells[day["date"]] = (
+                level_map.get(day["contributionLevel"], 0),
+                int(day["contributionCount"]),
+            )
+    if len(cells) < 350:
+        raise RuntimeError(f"GitHub GraphQL returned an incomplete contribution calendar ({len(cells)} days).")
+    exact_total = sum(count for _, count in cells.values())
+    reported_total = int(calendar_data["totalContributions"])
+    if exact_total != reported_total:
+        raise RuntimeError(
+            f"Contribution totals do not reconcile: daily sum {exact_total}, "
+            f"GitHub total {reported_total}."
+        )
     return cells
 def streak_metrics(cells):
     dates = sorted(dt.date.fromisoformat(day) for day in cells)
