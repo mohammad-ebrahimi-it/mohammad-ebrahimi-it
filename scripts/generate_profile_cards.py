@@ -54,8 +54,6 @@ def contribution_data():
         cells[date_match.group(1)]=(max(0,min(4,level)),count)
     if not cells:
         raise RuntimeError("GitHub contribution calendar returned no parseable daily data")
-    total_match=re.search(r'([\d,]+) contributions? in the last year',raw,re.I)
-    total=int(total_match.group(1).replace(",","")) if total_match else sum(v[1] for v in cells.values())
     return cells,total
 
 def activity_card(user):
@@ -64,8 +62,6 @@ def activity_card(user):
     start_date=today-datetime.timedelta(days=363)
     start_date-=datetime.timedelta(days=(start_date.weekday()+1)%7) # Sunday
     end_date=today
-    total_match=re.search(r'([\d,]+) contributions? in the last year',raw,re.I)
-    total=int(total_match.group(1).replace(",","")) if total_match else sum(v[1] for v in cells.values())
     active=sum(1 for _,count in cells.values() if count>0)
     # Longest consecutive active-day streak in the displayed period.
     streak=best=0
