@@ -120,7 +120,7 @@ def contribution_calendar():
                 if not exact:
                     raise RuntimeError(
                         "GitHub calendar markup changed: exact daily contribution count "
-                        f"could not be read for {date}; refusing to publish estimated totals."
+                        f"could not be read for {date}; cell markup: {cell[:1200]!r}; refusing to publish estimated totals."
                     )
                 count = int(exact.group(1).replace(",", ""))
         cells[date] = (max(0, min(4, level)), count)
