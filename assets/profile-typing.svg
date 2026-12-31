@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="34" viewBox="0 0 620 34" role="img" aria-label="Building reliable backend systems, payment and financial workflows, PHP Laravel distributed systems">
+<title>Backend engineering focus</title>
+<rect width="620" height="34" fill="none"/>
+<style>
+  .line { font: 500 16px 'JetBrains Mono', monospace; fill: #00C2A8; opacity: 0; animation: show 8.4s infinite; }
+  .a { animation-delay: 0s; } .b { animation-delay: 2.8s; } .c { animation-delay: 5.6s; }
+  @keyframes show { 0%, 5% {opacity:0} 12%, 30% {opacity:1} 36%, 100% {opacity:0} }
+</style>
+<text class="line a" x="310" y="23" text-anchor="middle">Building reliable backend systems</text>
+<text class="line b" x="310" y="23" text-anchor="middle">Payment &amp; financial workflows</text>
+<text class="line c" x="310" y="23" text-anchor="middle">PHP / Laravel / Distributed Systems</text>
+</svg>
