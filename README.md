@@ -4,7 +4,7 @@
 
 <img width="100%" src="https://capsule-render.vercel.app/api?type=waving&height=220&color=0:0B1220,55:123B70,100:00C2A8&text=Mohammad%20Ebrahimi&fontColor=FFFFFF&fontSize=46&fontAlignY=38&desc=BACKEND%20ENGINEER%20%E2%80%A2%20FINANCIAL%20SYSTEMS&descAlignY=59&descSize=15" alt="Mohammad Ebrahimi — Backend Engineer"/>
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=500&size=16&duration=2800&pause=900&color=00C2A8&center=true&vCenter=true&width=620&lines=Building+reliable+backend+systems;Payment+%26+financial+workflows;PHP+%2F+Laravel+%2F+Distributed+Systems" alt="Backend engineering focus"/>
+<img src="assets/profile-typing.svg" alt="Backend engineering focus"/>
 
 <br/>
 
@@ -52,10 +52,10 @@ My work has focused on fintech and business-critical backend systems: payment ga
 <div align="center">
 
 <a href="https://github.com/mohammad-ebrahimi-it/gateway-hub">
-  <img src="https://github-readme-stats.vercel.app/api/pin/?username=mohammad-ebrahimi-it&repo=gateway-hub&theme=github_dark&hide_border=true" alt="Gateway Hub"/>
+  <img src="assets/project-gateway-hub.svg" alt="Gateway Hub"/>
 </a>
 <a href="https://github.com/mohammad-ebrahimi-it/car-shoping">
-  <img src="https://github-readme-stats.vercel.app/api/pin/?username=mohammad-ebrahimi-it&repo=car-shoping&theme=github_dark&hide_border=true" alt="Car Shopping"/>
+  <img src="assets/project-car-shoping.svg" alt="Car Shopping"/>
 </a>
 
 </div>
@@ -68,8 +68,8 @@ My work has focused on fintech and business-critical backend systems: payment ga
 
 <div align="center">
 
-<img height="165" src="https://github-readme-stats.vercel.app/api?username=mohammad-ebrahimi-it&show_icons=true&theme=github_dark&hide_border=true&include_all_commits=true" alt="GitHub stats"/>
-<img height="165" src="https://github-readme-stats.vercel.app/api/top-langs/?username=mohammad-ebrahimi-it&layout=compact&theme=github_dark&hide_border=true&langs_count=6" alt="Top languages"/>
+<img height="165" src="assets/github-stats.svg" alt="GitHub stats"/>
+<img height="165" src="assets/top-languages.svg" alt="Top languages"/>
 
 </div>
 
