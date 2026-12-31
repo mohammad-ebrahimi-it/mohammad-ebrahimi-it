@@ -41,23 +41,25 @@ def project_card(repo_name, filename, description):
     write(filename,s)
 
 def contribution_data():
-    # GitHub's public contribution calendar is fetched directly; no third-party image host.
+    # Parse GitHub's own public contribution calendar HTML, not an external image service.
     raw=request(f"https://github.com/users/{USER}/contributions")
     cells={}
-    for tag in re.findall(r'<rect\b[^>]*>',raw):
-        attrs=dict(re.findall(r'([\w-]+)="([^"]*)"',tag))
-        date=attrs.get("data-date")
-        if date:
-            level=int(attrs.get("data-level","0"))
-            count=int(attrs.get("data-count","0") or 0)
-            cells[date]=(max(0,min(4,level)),count)
+    for tag in re.findall(r'<[^>]*\bdata-date="[^"]+"[^>]*>',raw):
+        date_match=re.search(r'\bdata-date="(\d{4}-\d{2}-\d{2})"',tag)
+        if not date_match: continue
+        level_match=re.search(r'\bdata-level="(\d+)"',tag)
+        count_match=re.search(r'\bdata-count="([\d,]+)"',tag)
+        level=int(level_match.group(1)) if level_match else 0
+        count=int(count_match.group(1).replace(",","")) if count_match else (1 if level else 0)
+        cells[date_match.group(1)]=(max(0,min(4,level)),count)
     if not cells:
-        # Fail loudly instead of publishing an empty or fabricated chart.
-        raise RuntimeError("Could not parse GitHub contribution calendar")
-    return cells,raw
+        raise RuntimeError("GitHub contribution calendar returned no parseable daily data")
+    total_match=re.search(r'([\d,]+) contributions? in the last year',raw,re.I)
+    total=int(total_match.group(1).replace(",","")) if total_match else sum(v[1] for v in cells.values())
+    return cells,total
 
 def activity_card(user):
-    cells,raw=contribution_data()
+    cells,total=contribution_data()
     today=datetime.date.today()
     start_date=today-datetime.timedelta(days=363)
     start_date-=datetime.timedelta(days=(start_date.weekday()+1)%7) # Sunday
